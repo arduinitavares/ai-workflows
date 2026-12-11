@@ -87,11 +87,15 @@ def added_lines(patch):
     return added
 
 
-def collect(api, number, default, event, mode, expected="", run_id=0):
+def collect(api, number, default, event, mode, expected="", run_id=0, *, policy_sha):
     pr = api.request(f"pulls/{number}")
     validate(pr, api.repo, default, event, expected)
     head, base = pr["head"]["sha"], pr["base"]["sha"]
-    cfg = config(read_file(api, base, ".github/ai-config.json"))
+    # The default-branch event pins policy for both jobs. A PR may still report
+    # a base revision that predates installation, even after the policy lands.
+    if not SHA.fullmatch(policy_sha):
+        raise ValueError("Invalid default-branch policy revision")
+    cfg = config(read_file(api, policy_sha, ".github/ai-config.json"))
     comments = list(api.pages(f"issues/{number}/comments"))
     prior, old, old_base = prior_comment(comments, mode)
     evidence = {"mode": mode, "head": head, "base": base, "scope": "PR"}
@@ -121,7 +125,7 @@ def collect(api, number, default, event, mode, expected="", run_id=0):
     if not patches:
         raise Skip("No eligible text patches in this scope. No review was performed.")
     evidence.update(patches=patches, skipped=skipped, rules=cfg["rules"],
-                    documents=documents(api, base, cfg))
+                    documents=documents(api, policy_sha, cfg))
     if cfg["comments"] == "trusted":
         evidence["discussion"] = discussions(api, number, comments)
     latest = api.request(f"pulls/{number}")

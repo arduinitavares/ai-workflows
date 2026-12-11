@@ -47,6 +47,7 @@ class FakeGitHub(GitHub):
         self.writes = []
         self.reads = []
         self.cfg = POLICY.copy()
+        self.policy_sha = BASE
         self.compare = {"status": "ahead", "files": [FILE]}
 
     def request(self, path, method="GET", payload=None):
@@ -55,7 +56,7 @@ class FakeGitHub(GitHub):
             return {}
         self.reads.append(path)
         if path.startswith("contents/"):
-            assert path.endswith("?ref=" + BASE)
+            assert path.endswith("?ref=" + self.policy_sha), "Wrong policy revision: " + path
             if path.startswith("contents/docs/adr?"):
                 return [{"type": "file", "name": "a.md", "path": "docs/adr/a.md"}]
             text = json.dumps(self.cfg) if "ai-config" in path else "Architecture"
@@ -74,7 +75,7 @@ class ReviewTests(unittest.TestCase):
         self.api = FakeGitHub()
 
     def collect(self, mode="review", **kwargs):
-        return collect(self.api, 1, "main", "workflow_dispatch", mode, **kwargs)
+        return collect(self.api, 1, "main", "workflow_dispatch", mode, policy_sha=BASE, **kwargs)
 
     def post(self, report, evidence):
         publish(self.api, 1, "main", "workflow_dispatch", report, evidence)
@@ -97,7 +98,7 @@ class ReviewTests(unittest.TestCase):
         self.api.pr["draft"] = True
         self.assertEqual(len(self.collect()["documents"]), 2)
         with self.assertRaises(Skip):
-            collect(self.api, 1, "main", "pull_request_target", "review")
+            collect(self.api, 1, "main", "pull_request_target", "review", policy_sha=BASE)
 
     def test_policy_denies_incomplete_and_unsafe_inputs(self):
         with self.assertRaises(ValueError):
@@ -138,7 +139,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(len(self.collect()["patches"]), 2)
         self.api.history = [previous(HEAD)]
         with self.assertRaises(Skip):
-            collect(self.api, 1, "main", "pull_request_target", "review", HEAD)
+            collect(self.api, 1, "main", "pull_request_target", "review", HEAD, policy_sha=BASE)
 
     def test_ci_only_on_qualified_current_failure(self):
         evidence = self.collect("diagnose", run_id=15)
@@ -207,10 +208,26 @@ class ReviewTests(unittest.TestCase):
                           self.collect("suggest"), 0)
         self.assertEqual(edits, [])
 
+    def test_preview_before_policy_was_merged(self):
+        # Existing PRs can retain an older base SHA with no policy file.
+        self.api.pr["base"]["sha"] = OLD
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_SHA=BASE,
+                       DEFAULT_BRANCH="main", PR_NUMBER="1", MODE="review",
+                       GITHUB_REF="refs/heads/main", CI_RUN="0", RUNNER_TEMP=directory,
+                       GITHUB_OUTPUT=str(root/"out"), DRY_RUN="true",
+                       GITHUB_STEP_SUMMARY=str(root/"summary"), EXPECTED_HEAD="")
+            with patch.dict(os.environ, env), patch("main.GitHub", return_value=self.api):
+                main("prepare")
+            self.assertIn("Preview only", (root / "summary").read_text())
+            self.assertFalse((root / "out").exists())
+            self.assertFalse(self.api.writes)
+
     def test_preview_and_live_job_interface(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            env = dict(GITHUB_EVENT_NAME="workflow_dispatch", DEFAULT_BRANCH="main",
+            env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_SHA=BASE, DEFAULT_BRANCH="main",
                        PR_NUMBER="1", MODE="review", GITHUB_REF="refs/heads/main", CI_RUN="0",
                        RUNNER_TEMP=directory, GITHUB_OUTPUT=str(root/"out"), DRY_RUN="true",
                        GITHUB_STEP_SUMMARY=str(root/"summary"), EXPECTED_HEAD="")

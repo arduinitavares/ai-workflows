@@ -25,7 +25,8 @@ def main(stage):
     expected = env.get("EXPECTED_HEAD", "")
     if event != "workflow_dispatch" and not expected:
         raise Skip("Automatic reviews require an event head.")
-    evidence = collect(api, number, default, event, mode, expected, run_id)
+    evidence = collect(api, number, default, event, mode, expected, run_id,
+                       policy_sha=env["GITHUB_SHA"])
     if stage == "publish":
         if evidence["base"] != env["REVIEWED_BASE"] or evidence["head"] != env["REVIEWED_HEAD"]:
             raise Skip("A new revision superseded the report.")
