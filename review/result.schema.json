@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "diagnosis": {"type": "string"},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "severity": {"type": "string", "enum": ["Critical", "Important"]},
+          "path": {"type": "string"},
+          "line": {"type": "integer"},
+          "trigger": {"type": "string"},
+          "impact": {"type": "string"},
+          "fix": {"type": "string"},
+          "test": {"type": "string"},
+          "replacement": {"type": "string"}
+        },
+        "required": ["severity", "path", "line", "trigger", "impact", "fix", "test", "replacement"]
+      }
+    }
+  },
+  "required": ["diagnosis", "findings"]
+}

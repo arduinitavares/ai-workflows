@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "include": ["src/*.py", "tests/*.py"],
+  "exclude": ["tests/fixtures/*"],
+  "context": ["AGENTS.md", "docs/adr/"],
+  "comments": "trusted",
+  "ci": "ci.yml",
+  "rules": "Flag behavioral regressions, incompatible schema changes and violations of documented architectural decisions."
+}

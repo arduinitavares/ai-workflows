@@ -1,0 +1,127 @@
+name: Advisory PR review
+
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        type: number
+        required: true
+      mode:
+        type: string
+        default: review
+      dry_run:
+        type: boolean
+        default: true
+      ci_run:
+        type: number
+        default: 0
+    secrets:
+      OPENAI_API_KEY:
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: ai-review-${{ inputs.pr_number }}-${{ inputs.mode == 'diagnose' && 'ci' || 'pr' }}
+  cancel-in-progress: true
+
+env:
+  PR_NUMBER: ${{ inputs.pr_number }}
+  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || '' }}
+  MODE: ${{ inputs.mode }}
+  CI_RUN: ${{ inputs.ci_run }}
+
+jobs:
+  review:
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'pull_request_target' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        !github.event.pull_request.draft) ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'failure'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      head: ${{ steps.prepare.outputs.head }}
+      base: ${{ steps.prepare.outputs.base }}
+      report: ${{ steps.codex.outputs.final-message }}
+    steps:
+      - name: Require reusable workflow identity
+        env:
+          SOURCE_SHA: ${{ job.workflow_sha }}
+          SOURCE_REPO: ${{ job.workflow_repository }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$SOURCE_REPO" == "arduinitavares/ai-workflows" ]]
+      - name: Check out the trusted reviewer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - name: Collect filtered evidence from the caller
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: python3 review/main.py prepare
+      - name: Verify live authentication
+        if: steps.prepare.outputs.head != ''
+        env:
+          CONFIGURED: ${{ secrets.OPENAI_API_KEY != '' }}
+        run: |
+          if [ "$CONFIGURED" != true ]; then
+            echo "::error::OPENAI_API_KEY is absent. Use preview or configure the caller secret."
+            exit 1
+          fi
+      - name: Review supplied evidence
+        if: steps.prepare.outputs.head != ''
+        id: codex
+        uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1.15
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          codex-version: '0.172.0'
+          model: gpt-6.2-sol
+          effort: high
+          permission-profile: ':read-only'
+          safety-strategy: drop-sudo
+          prompt-file: ${{ runner.temp }}/review-prompt.txt
+          output-schema-file: review/result.schema.json
+
+  post_feedback:
+    needs: review
+    if: needs.review.outputs.head != '' && !inputs.dry_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+    steps:
+      - name: Require reusable workflow identity
+        env:
+          SOURCE_SHA: ${{ job.workflow_sha }}
+          SOURCE_REPO: ${{ job.workflow_repository }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$SOURCE_REPO" == "arduinitavares/ai-workflows" ]]
+      - name: Check out the trusted reviewer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - name: Verify findings and update the GitHub discussion
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ needs.review.outputs.report }}
+          REVIEWED_HEAD: ${{ needs.review.outputs.head }}
+          REVIEWED_BASE: ${{ needs.review.outputs.base }}
+        run: python3 review/main.py publish
