@@ -1,7 +1,7 @@
 # AI workflows
 
 A reusable GitHub Actions reviewer for pull requests. It runs Codex on selected
-patches and repository decisions, then updates one advisory comment on the PR.
+patches and repository decisions, then posts an advisory PR comment.
 Findings include a concrete trigger, impact, fix and proposed regression test.
 A separate diagnosis comment can cover failed CI jobs. Existing CI and human
 approval stay in charge of merging.
@@ -74,7 +74,10 @@ Changing this repository alone does not update a pinned caller.
 - A follow-up uses current PR patches for files changed since the previous bot
   report. A changed base, divergent or missing comparison, or a comparison at
   the file limit falls back to the full eligible PR. A skipped review leaves
-  earlier reports in place. Always check the displayed SHA. This is advisory,
+  earlier reports in place. A narrower follow-up preserves the previous
+  comment if it had findings. Other reviews update the current comment.
+  Reports with invalid findings show a withheld count. Automatic events from
+  bot accounts are ignored. Always check the displayed SHA. This is advisory,
   scope-limited feedback, never an assertion that a PR is safe.
 
 ## Development

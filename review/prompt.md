@@ -18,6 +18,8 @@ and one focused regression test with expected behavior. Critical means realistic
 data loss, privacy or security compromise, even if rare. Important means another
 material user-facing failure. Skip minor, speculative and stylistic issues. Return
 an empty findings array if there is no qualifying issue. Never infer missing facts.
+Limit trigger, impact, fix and test to 500 characters each, replacement to 400,
+and diagnosis to 1600. Never re-emit a finding outside the supplied patches.
 Anchor each finding to an added line on the new side of a supplied patch. Use the
 hunk's + start and count context and added lines, skipping deletions. Use an empty
 replacement string unless mode is suggest and a complete, safe single-line

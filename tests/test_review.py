@@ -152,13 +152,30 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaises(Skip):
             self.collect("diagnose", run_id=15)
 
+    def test_followup_preserves_unchecked_prior_report(self):
+        old = previous()
+        old["body"] += "\n**Critical** · <code>src/old.py:7</code>"
+        self.api.history = [old]
+        self.post({"findings": [], "diagnosis": ""}, self.collect())
+        self.assertEqual(self.api.writes[0][:2], ("issues/1/comments", "POST"))
+
+    def test_mixed_results_keep_valid_findings(self):
+        self.post(dict(REPORT, findings=[dict(FINDING, line=1), FINDING]), self.collect())
+        body = self.api.writes[0][2]["body"]
+        self.assertIn("1 finding(s) withheld", body)
+        self.assertIn("src/file.py:2", body)
+
     def test_no_unvalidated_findings(self):
         self.assertEqual(added_lines(PATCH), {2: "changed", 10: "added"})
         evidence = self.collect()
         for change in [dict(line=1), dict(line=True), dict(path="src/private/a.py"),
                        dict(severity="Minor"), dict(fix=""), dict(test="X" * 501)]:
-            with self.assertRaises(ValueError):
-                self.post(dict(REPORT, findings=[dict(FINDING, **change)]), evidence)
+            body, suggestions = render(dict(REPORT, findings=[dict(FINDING, **change)]), evidence, 0)
+            self.assertIn("1 finding(s) withheld", body)
+            self.assertNotIn("No critical", body)
+            self.assertFalse(suggestions)
+        with self.assertRaises(ValueError):
+            self.post(dict(REPORT, findings=[dict(FINDING, fix="sk-" + "X" * 32)]), evidence)
         self.assertFalse(self.api.writes)
 
     def test_no_post_if_base_or_head_moves(self):

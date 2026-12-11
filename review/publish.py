@@ -1,6 +1,7 @@
 """Validate model proposals against the immutable diff before posting anything."""
 
 import html
+import json
 import re
 import unicodedata
 
@@ -18,6 +19,8 @@ def plain(value, limit=500):
 
 
 def render(result, evidence, run_id):
+    if SENSITIVE.search(json.dumps(result, ensure_ascii=False)):
+        raise ValueError("Potential credential in report")
     mode = evidence["mode"]
     head, base = evidence["head"], evidence["base"]
     kind = "diagnose" if mode == "diagnose" else "review"
@@ -37,24 +40,28 @@ def render(result, evidence, run_id):
         lines.extend(["", f"Run {run_id} · Failed job and step names only.",
                       plain(result["diagnosis"], 1600)])
     findings = result["findings"]
-    if not isinstance(findings, list) or len(findings) > 5:
+    if not isinstance(findings, list):
         raise ValueError("Invalid findings")
     suggestions = []
     seen = set()
-    for item in findings:
+    for item in findings[:5]:
         level, path, number = item["severity"], item["path"], item["line"]
         if (level not in ("Critical", "Important") or type(number) is not int
                 or path not in patches or (path, number) in seen):
-            raise ValueError("Invalid or repeated finding")
+            continue
         added = added_lines(patches[path])
         if number not in added:
-            raise ValueError("Finding outside changed lines")
+            continue
+        try:
+            trigger, impact, fix, test = (plain(item[k]) for k in ("trigger", "impact", "fix", "test"))
+        except ValueError:
+            continue
         seen.add((path, number))
         lines.extend([
             "", f"**{level}** · <code>{html.escape(path).replace('@', '&#64;')}:{number}</code>",
-            "", plain(item["trigger"]) + " " + plain(item["impact"]),
-            "", "**Fix** — " + plain(item["fix"]),
-            "", "**Regression test** — " + plain(item["test"]),
+            "", trigger + " " + impact,
+            "", "**Fix** — " + fix,
+            "", "**Regression test** — " + test,
         ])
         replacement = item["replacement"]
         if (mode == "suggest" and isinstance(replacement, str) and replacement.strip()
@@ -62,6 +69,9 @@ def render(result, evidence, run_id):
                 and replacement.isprintable() and "```" not in replacement
                 and not SENSITIVE.search(replacement)):
             suggestions.append((path, number, replacement))
+    withheld = len(findings) - len(seen)
+    if withheld:
+        lines.extend(["", f"Review incomplete. {withheld} finding(s) withheld during validation."])
     if not findings and kind == "review":
         lines.extend(["", "No critical or important findings in the supplied patches."])
     lines.extend(["", "_Advisory only. Tests were not run by this reviewer. Human approval is required._"])
@@ -89,7 +99,11 @@ def publish(api, number, default, event, result, evidence, run_id=0):
             raise Skip("Base changed since review.")
 
     fresh()
-    if prior:
+    # A narrower follow-up cannot resolve earlier findings outside its scope.
+    preserve = prior and evidence["scope"] == "follow-up" and any(
+        marker in prior["body"] for marker in ("**Critical**", "**Important**", "Review incomplete.")
+    )
+    if prior and not preserve:
         api.request(f"issues/comments/{int(prior['id'])}", "PATCH", {"body": body})
     else:
         api.request(f"issues/{number}/comments", "POST", {"body": body})
