@@ -6,6 +6,22 @@ Findings include a concrete trigger, impact, fix and proposed regression test.
 A separate diagnosis comment can cover failed CI jobs. Existing CI and human
 approval stay in charge of merging.
 
+## Set up a personal repository with Codex
+
+Install [setup-ai-workflows](skills/setup-ai-workflows/SKILL.md) from this
+repository's `skills/setup-ai-workflows` directory. In the target checkout, say
+
+```text
+$setup-ai-workflows Set up this repo.
+```
+
+For a read-only check, say `$setup-ai-workflows Audit this repo.`
+The skill checks existing workflows, policies and setup PRs, then adapts
+the test commands and review scope. It includes owner-only issue triage,
+review and CI diagnosis. You approve publication and paid activation.
+The `ready-for-agent` label leaves implementation to you in Codex.
+The manual instructions below cover the generic reviewer alone.
+
 ## Install on GitHub.com
 
 1. Pick a reviewed 40-character commit SHA from this repository. Copy
