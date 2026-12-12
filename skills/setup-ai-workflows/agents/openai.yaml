@@ -1,0 +1,4 @@
+interface:
+  display_name: "Set up AI workflows"
+  short_description: "Set up owner-only issue triage, CI and PR review"
+  default_prompt: "Use $setup-ai-workflows to set up this repository like The Council, with manual implementation and merges."
