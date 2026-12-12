@@ -64,7 +64,8 @@ Changing this repository alone does not update a pinned caller.
   patterns are filtered, but the filters cannot detect every secret. Exclude
   sensitive sources upfront. Included content is sent to OpenAI and output
   may be visible in Actions logs and on the PR. Use only with trusted writers.
-- The policy and context come from the PR base commit. A maximum of 25
+- The policy and context use the trusted default-branch revision that triggered
+  the run. An older PR base still identifies the diff. A maximum of 25
   Markdown files and 80,000 context characters is enforced. The reviewer
   considers up to 60 patches and 100,000 patch characters. Binary, missing,
   oversized and excluded patches are omitted. GitHub may truncate diffs.
@@ -84,6 +85,14 @@ Changing this repository alone does not update a pinned caller.
 
 Run `python3 -m unittest discover -s tests -v` from the project root with
 Python 3.12 or later. Tests use fake GitHub responses and no paid requests.
+
+Run `npm ci --ignore-scripts --prefix tests/dispatch` and then
+`node tests/dispatch/check.mjs` from the root to check the example using
+GitHub’s expression evaluator. Pass caller YAML paths to test installed copies.
+Manual dispatch can supply numeric fields as strings. The caller normalizes
+both IDs before passing them to the reusable workflow. Keep the preview flag
+in the typed `inputs` context.
+
 The [review prompt](review/prompt.md) adapts the review stages from the
 [Superpowers reviewer](https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/skills/requesting-code-review/code-reviewer.md)
 to diff-only review and material findings. The [Codex action](https://github.com/openai/codex-action)
