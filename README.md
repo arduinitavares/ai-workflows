@@ -27,7 +27,8 @@ The manual instructions below cover the generic reviewer alone.
 The [shared workflow](.github/workflows/issue-triage.yml) classifies an issue
 once when a personal repository owner opens it. The caller pins a reviewed
 commit, checks the repository and owner IDs, and lists exactly which files
-can inform triage. The read-only job checks out the classifier at that commit
+can inform triage. Missing or unusable project rules stop classification
+before any credits are spent. The read-only job checks out the classifier at that commit
 and puts selected caller files in a separate directory. Only the second job
 can label issues. It rechecks the current issue before writing.
 

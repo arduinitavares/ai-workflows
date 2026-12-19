@@ -64,8 +64,12 @@ jobs:
       - name: Remove caller Git metadata before classification
         if: steps.prepare.outputs.eligible == 'true'
         run: node -e "require('node:fs').rmSync('evidence/.git', { recursive:true })"
-      - name: Assess readiness
+      - name: Verify required caller guidance before spending credits
         if: steps.prepare.outputs.eligible == 'true'
+        id: guidance
+        run: node triage/evidence.mjs
+      - name: Assess readiness
+        if: steps.guidance.outputs.ready == 'true'
         id: codex
         uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1.15
         with:

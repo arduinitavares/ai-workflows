@@ -74,6 +74,9 @@ def stage(repo, cfg, ci_name, out, triage_sha, triage_paths):
         not re.fullmatch(r"!?/[A-Za-z0-9_.*?/+-]+", path) for path in paths
     ):
         raise ValueError("Provide one rooted non-cone pattern per line with at least one inclusion")
+    for guidance in ("/.github/ai-config.json", "/docs/agents/triage-labels.md"):
+        if guidance not in paths:
+            raise ValueError("Explicitly include " + guidance + " in the triage selection")
     branch = repo["default_branch"]
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._/-]*", branch):
         raise ValueError("Default branch needs manual quoting and event filter review")

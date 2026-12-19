@@ -72,7 +72,11 @@ For example, a small caller might use this selection.
 Check actual matching paths with
 `git ls-files | git sparse-checkout check-rules --no-cone --rules-file "$TRIAGE_PATHS"`.
 Use project-specific exclusions for sensitive material. Check the final file
-list before enabling the caller. Keep project rules and human-only boundaries
+list before enabling the caller. Always include both `/.github/ai-config.json` and
+`/docs/agents/triage-labels.md` explicitly. Keep each file under 32,000 bytes.
+The classifier verifies both regular files and nonempty policy rules before
+a paid request. If the check fails, the Actions summary calls for manual
+triage and the issue keeps its current labels. Record human-only boundaries
 in the selected guidance. Commands in evidence are data for triage.
 
 ```sh

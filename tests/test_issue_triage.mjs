@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { guidance } from '../triage/evidence.mjs';
 import test from 'node:test';
 import { triage } from '../triage/issue-triage.mjs';
 
@@ -145,4 +148,30 @@ test('absent checkout evidence blocks readiness and is distinct from reporter qu
   assert.deepEqual(partial.writes, [['bug', 'needs-info']]);
   assert.match(partial.result.summary, /Question: Which version/);
   assert.throws(() => simulate({}, { ...report, missing_evidence: undefined }), /Invalid triage report/);
+});
+
+function checkout(t) {
+  const root = mkdtempSync(join(tmpdir(), 'triage-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, '.github'));
+  mkdirSync(join(root, 'docs/agents'), { recursive: true });
+  return root;
+}
+
+test('both required guidance files must be present, regular and usable', t => {
+  const root = checkout(t);
+  const rules = join(root, '.github/ai-config.json');
+  const labels = join(root, 'docs/agents/triage-labels.md');
+  assert.equal(guidance(root), undefined);
+  writeFileSync(rules, JSON.stringify({ rules: 'Respect human review.' }));
+  assert.equal(guidance(root), undefined);
+  symlinkSync(rules, labels);
+  assert.equal(guidance(root), undefined);
+  rmSync(labels);
+  writeFileSync(labels, 'Owner triage rules');
+  assert.equal(Object.keys(guidance(root)).length, 2);
+  for (const invalid of ['   ', 'bad JSON', '{}', '{"rules":""}']) {
+    writeFileSync(rules, invalid);
+    assert.equal(guidance(root), undefined);
+  }
 });

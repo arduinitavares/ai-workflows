@@ -62,7 +62,7 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(json.loads((files / ".github/ai-config.json").read_text()), CFG)
 
     def test_unsafe_or_implicit_triage_inputs_leave_no_output(self):
-        for sha, paths in [("main", PATHS), (SHA, ""), (SHA, "!/docs/**"),
+        for sha, paths in [("main", PATHS), (SHA, ""), (SHA, "!/docs/**"), (SHA, "/src/**/*.go"),
                            (SHA, "/src/*\n  new-job:"), (SHA, "/${{ github.token }}")]:
             with self.assertRaises(ValueError):
                 setup.stage(REPO, CFG, "CI", self.out, sha, paths)

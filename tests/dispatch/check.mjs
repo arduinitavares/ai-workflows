@@ -70,7 +70,8 @@ assert.equal(selected.with["sparse-checkout-cone-mode"], false);
 assert.equal(selected.with["persist-credentials"], false);
 const codex = classify.steps.find(step => step.id === "codex");
 assert.equal(codex.with["permission-profile"], ":read-only");
-assert.equal(codex.if, "steps.prepare.outputs.eligible == 'true'");
+assert.equal(classify.steps.find(step => step.id === "guidance").if, "steps.prepare.outputs.eligible == 'true'");
+assert.equal(codex.if, "steps.guidance.outputs.ready == 'true'");
 
 const owner = { id: 135, type: "User" };
 const issue = { user: owner, state: "open" };
