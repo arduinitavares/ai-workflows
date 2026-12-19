@@ -208,7 +208,7 @@ test('only bounded evidence is supplied, without executing caller code or follow
 });
 
 test('one tool-free structured request returns only a validated report', async () => {
-  const input = JSON.stringify({ issue: event.issue, excerpts: [] });
+  const input = JSON.stringify({ issue: event.issue, excerpts: [], reserve: [] });
   let calls = 0;
   const result = await classify(input, 'test-only', async (url, options) => {
     calls++;
@@ -223,11 +223,11 @@ test('one tool-free structured request returns only a validated report', async (
     assert.equal(payload.tool_choice, 'none');
     assert.equal(payload.text.format.type, 'json_schema');
     assert.equal(payload.text.format.strict, true);
-    assert.equal(payload.input, input);
+    assert.deepEqual(JSON.parse(payload.input), { issue: event.issue, excerpts: [], available: [] });
     assert.match(payload.instructions, /missing_evidence/);
     assert.ok(!options.body.includes('test-only'));
     return Response.json({ status: 'completed', output: [{ type: 'reasoning' },
-      { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(report) }] }] });
+      { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ ...report, requested_evidence: [] }) }] }] });
   });
   assert.equal(calls, 1);
   assert.deepEqual(result, report);
@@ -247,4 +247,119 @@ test('missing auth, refused, incomplete or malformed responses never retry or la
       /^(Error: )?(Triage request failed \(HTTP 429\)\.|Incomplete, refused or invalid triage result\. No labels applied\.)$/);
     assert.equal(calls, 1);
   }
+});
+
+function simulated(answer) {
+  return Response.json({ status: 'completed', output: [
+    { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(answer) }] },
+  ] });
+}
+
+function fixture(t) {
+  const root = checkout(t);
+  writeFileSync(join(root, '.github/ai-config.json'), '{"rules":"Require proof."}');
+  writeFileSync(join(root, 'docs/agents/triage-labels.md'), 'Leave unresolved issues for manual triage.');
+  writeFileSync(join(root, 'audit.ts'), 'a'.repeat(12000) + 'See route.json');
+  writeFileSync(join(root, 'route.json'), '{"limit":600}');
+  writeFileSync(join(root, 'secret.json'), 'restricted');
+  symlinkSync(join(root, 'secret.json'), join(root, 'alias.json'));
+  return collect(root, { title: 'Fix audit.ts', body: 'Which timeout applies?' });
+}
+
+const pending = ids => ({
+  ...report, state: 'needs-triage', missing_evidence: ['Verify the timeout rule.'], requested_evidence: ids,
+});
+
+test('a second file and a truncated tail can resolve a question without executing tools', async t => {
+  const packet = fixture(t);
+  const calls = [];
+  const result = await classify(JSON.stringify(packet), 'test-only', async (_, options) => {
+    const request = JSON.parse(options.body);
+    assert.deepEqual(request.tools, []);
+    assert.equal(request.tool_choice, 'none');
+    assert.doesNotMatch(request.input, /restricted|alias.json|secret.json|reserve/);
+    const { available, excerpts } = JSON.parse(request.input);
+    calls.push(excerpts.map(e => e.path));
+    if (calls.length === 1) {
+      assert.doesNotMatch(request.input, /See route|600/);
+      return simulated(pending([available.find(e => e.path === 'audit.ts').id]));
+    }
+    if (calls.length === 2) {
+      assert.equal(excerpts.at(-1).text, 'See route.json');
+      assert.doesNotMatch(request.input, /600/);
+      return simulated(pending([available.find(e => e.path === 'route.json').id]));
+    }
+    assert.equal(excerpts.at(-1).text, '{"limit":600}');
+    return simulated({ ...report, requested_evidence: [] });
+  });
+  assert.deepEqual(calls, [['audit.ts'], ['audit.ts', 'audit.ts'], ['audit.ts', 'audit.ts', 'route.json']]);
+  assert.deepEqual(result, report);
+});
+
+test('unknown, mixed and repeated requests stop without a ready label', async t => {
+  const packet = fixture(t);
+  const id = packet.reserve[0].id;
+  for (const ids of [[9999], [id, 9999], [id]]) {
+    let calls = 0;
+    const final = await classify(JSON.stringify(packet), 'test-only', async () => {
+      calls++;
+      assert.ok(calls <= 2);
+      return simulated(pending(ids));
+    });
+    assert.equal(calls, ids.includes(9999) ? 1 : 2);
+    assert.equal(final.state, 'needs-triage');
+    assert.deepEqual(simulate({}, final).writes, [['bug', 'needs-triage']]);
+  }
+});
+
+test('do not buy another assessment for a human decision or on an API failure', async t => {
+  const packet = fixture(t);
+  let calls = 0;
+  const answer = { ...report, state: 'needs-info', questions: ['Retain the override?'] };
+  const final = await classify(JSON.stringify(packet), 'test-only', async () => {
+    calls++;
+    return simulated({ ...answer, requested_evidence: [] });
+  });
+  assert.deepEqual(final, answer);
+  assert.equal(calls, 1);
+  calls = 0;
+  await assert.rejects(classify(JSON.stringify(packet), 'test-only', async () => {
+    calls++;
+    return calls === 1 ? simulated(pending([packet.reserve[0].id])) : new Response('', { status: 429 });
+  }), /HTTP 429/);
+  assert.equal(calls, 2);
+});
+
+test('follow-ups share the original deadline and can continue beyond five assessments', async t => {
+  const root = checkout(t);
+  writeFileSync(join(root, '.github/ai-config.json'), '{"rules":"Verify the applicable limit."}');
+  writeFileSync(join(root, 'docs/agents/triage-labels.md'), 'Check for dependencies.');
+  writeFileSync(join(root, 'audit.ts'), 'a'.repeat(72000) + 'decision');
+  const packet = collect(root, { title: 'Check audit.ts', body: '' });
+  let calls = 0;
+  let deadline;
+  const result = await classify(JSON.stringify(packet), 'test-only', async (_, options) => {
+    calls++;
+    const { available, excerpts } = JSON.parse(JSON.parse(options.body).input);
+    deadline ??= options.signal;
+    assert.equal(options.signal, deadline);
+    if (available.length) return simulated(pending([available[0].id]));
+    assert.equal(excerpts.at(-1).text, 'decision');
+    return simulated({ ...report, requested_evidence: [] });
+  });
+  assert.equal(calls, 7);
+  assert.deepEqual(result, report);
+});
+
+test('a partial request cannot publish a ready label, even on an interrupted follow-up', async t => {
+  const packet = fixture(t);
+  const id = packet.reserve[0].id;
+  await assert.rejects(classify(JSON.stringify(packet), 'test-only', async () =>
+    simulated({ ...report, requested_evidence: [id] })), /invalid triage result/);
+  let calls = 0;
+  await assert.rejects(classify(JSON.stringify(packet), 'test-only', async () => {
+    if (++calls === 1) return simulated(pending([id]));
+    throw new DOMException('Deadline expired', 'TimeoutError');
+  }), { name: 'TimeoutError' });
+  assert.equal(calls, 2);
 });

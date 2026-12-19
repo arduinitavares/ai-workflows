@@ -51,23 +51,40 @@ export function collect(root, issue) {
     const words = new Set(stem.match(/[a-z0-9]{3,}/g));
     const matches = [...words].filter(word => terms.has(word)).length;
     const exact = description.includes(name);
-    if (exact || matches) ranked.push({ path, score: exact ? 1000 : matches });
+    ranked.push({ path, score: exact ? 1000 : matches });
   }
   ranked.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
 
+  // Keep the first selection stable. Build the follow-up index here, before
+  // the API step. No model-supplied name is ever resolved on the filesystem.
   const excerpts = [];
+  const reserve = [];
   let remaining = 72000;
-  for (const { path } of ranked.slice(0, 40)) {
-    if (!remaining || excerpts.length >= 12) break;
+  let indexSpace = 48000;
+  for (const [rank, { path, score }] of ranked.entries()) {
+    const initial = score > 0 && rank < 40 && remaining > 0 && excerpts.length < 12;
+    if (!initial && indexSpace <= 0) break;
     const file = join(root, path);
     if (lstatSync(file).size > 512000) continue;
     const text = readFileSync(file, 'utf8');
     if (text.includes('\0') || sensitive.test(text)) continue;
-    const excerpt = text.slice(0, Math.min(12000, remaining));
-    excerpts.push({ path, text: excerpt, truncated: excerpt.length !== text.length });
-    remaining -= excerpt.length;
+    let offset = 0;
+    if (initial) {
+      const excerpt = text.slice(0, Math.min(12000, remaining));
+      excerpts.push({ path, text: excerpt, truncated: excerpt.length !== text.length });
+      remaining -= excerpt.length;
+      offset = excerpt.length;
+    }
+    while (offset < text.length && indexSpace > 0) {
+      const part = text.slice(offset, offset + 12000);
+      const item = { id: reserve.length + 1, path, offset };
+      indexSpace -= JSON.stringify(item).length + 1;
+      if (indexSpace < 0) break;
+      offset += part.length;
+      reserve.push({ ...item, text: part, truncated: offset < text.length });
+    }
   }
-  return { issue, policy, excerpts };
+  return { issue, policy, excerpts, reserve };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
