@@ -1,7 +1,7 @@
 # AI workflows
 
-A reusable GitHub Actions reviewer for pull requests. It runs Codex on selected
-patches and repository decisions, then posts an advisory PR comment.
+Reusable GitHub Actions for issue triage and pull request review. The PR reviewer
+runs Codex on selected patches and repository decisions, then posts an advisory PR comment.
 Findings include a concrete trigger, impact, fix and proposed regression test.
 A separate diagnosis comment can cover failed CI jobs. Existing CI and human
 approval stay in charge of merging.
@@ -21,6 +21,40 @@ the test commands and review scope. It includes owner-only issue triage,
 review and CI diagnosis. You approve publication and paid activation.
 The `ready-for-agent` label leaves implementation to you in Codex.
 The manual instructions below cover the generic reviewer alone.
+
+## Share issue triage on GitHub.com
+
+The [shared workflow](.github/workflows/issue-triage.yml) classifies an issue
+once when a personal repository owner opens it. The caller pins a reviewed
+commit, checks the repository and owner IDs, and lists exactly which files
+can inform triage. Missing or unusable project rules stop classification
+before any credits are spent. Only the separate label writer can add labels.
+It rechecks the current issue before writing.
+
+The read-only job uses the pinned scripts to read regular files in a
+separate sparse checkout. It sends the issue, both guidance files and up to
+12 text excerpts to the OpenAI Responses API in one request using the caller's
+key, Sol 6.2 and high effort. No tools are available to the model. The workflow
+sets `store: false` and does not retry. Missing guidance, an invalid result
+or an API failure requires manual follow-up.
+
+The collector prioritizes paths named in the issue, then ranks filenames by
+shared words. It checks up to 40 matching paths, skips links, binary content
+and files over 512,000 bytes, and takes up to 12,000 characters per excerpt
+and 72,000 total. Include relevant filenames and a sanitized reproduction in
+the issue. Review the caller's file selection before enabling paid runs.
+Content filters cannot identify every secret.
+
+Use the [setup checklist](skills/setup-ai-workflows/references/deploy.md)
+to stage or migrate a caller. Existing installations keep their current
+logic until their owner adopts the shared workflow. Review each pin update
+in the consuming repository. Reverting the caller change restores the prior
+version. The PR reviewer has its own independent pin.
+
+Run `node --test tests/test_issue_triage.mjs` and
+`python3 -m unittest discover -s tests -v` offline. After installing the
+locked test dependencies in `tests/dispatch`, run `node tests/dispatch/check.mjs`
+from the repository root to exercise the workflow expressions.
 
 ## Install on GitHub.com
 
@@ -60,7 +94,7 @@ To pause, turn both variables off and cancel in-flight runs. To roll back, rever
 the caller pin or remove the two caller files. Revoke unused keys separately.
 Changing this repository alone does not update a pinned caller.
 
-## Scope and safeguards
+## PR review scope and safeguards
 
 - The caller checks the default branch and rejects fork events. The reviewer
   checks the live PR before collecting evidence and before posting. Only open

@@ -2,9 +2,10 @@
 
 [Issue triage](../../.github/workflows/issue-triage.yml) runs once when the
 repository owner opens a new issue. Leave its state unset for automatic
-triage. The workflow uses OpenAI API credits to read the title and body
-against the repository and records its reasoning, checks and questions
-in the Actions summary. It adds a category (`bug` or `enhancement`) and one
+triage. One tool-free OpenAI API request uses the issue title and body,
+local rules and selected excerpts. Include specific file paths to help
+select relevant context. The Actions summary records the assessment,
+missing evidence, checks and questions. It adds a category (`bug` or `enhancement`) and one
 state. It never closes issues or posts issue comments.
 
 | State | Next step |
@@ -14,6 +15,12 @@ state. It never closes issues or posts issue comments.
 | `needs-triage` | Resolve scope, uncertainty or dependencies. |
 | `ready-for-human` | A person needs to make a decision, access a service or verify behavior. |
 | `wontfix` | Reserved for a manual decision. |
+
+Review the Actions summary for missing evidence and reporter questions.
+Check the caller's selected paths before concluding a file is absent. For an
+external tool, supply its version and a sanitized result. After clarification,
+verify the acceptance checks and open dependencies, record the decision on
+the issue and replace the state label manually.
 
 Edits, reopens and reruns do not repeat paid triage. Existing state labels,
 conflicting categories, closed or locked issues and changed titles or bodies

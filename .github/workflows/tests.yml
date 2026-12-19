@@ -19,6 +19,7 @@ jobs:
         env:
           EXPECTED_SHA: ${{ job.workflow_sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - run: node --test tests/test_issue_triage.mjs
       - run: python3 -m unittest discover -s tests -v
       - name: Verify caller expressions against reusable input types
         working-directory: tests/dispatch
