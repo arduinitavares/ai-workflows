@@ -1,0 +1,107 @@
+name: Shared issue triage
+
+on:
+  workflow_call:
+    inputs:
+      sparse_checkout:
+        description: Reviewed non-cone checkout patterns for the caller's evidence
+        required: true
+        type: string
+    secrets:
+      OPENAI_API_KEY:
+        required: true
+
+permissions: {}
+
+jobs:
+  classify:
+    if: >-
+      vars.AI_TRIAGE_ENABLED == 'true' &&
+      github.event_name == 'issues' && github.event.action == 'opened' &&
+      github.event.repository.owner.type == 'User' &&
+      github.actor_id == github.repository_owner_id &&
+      github.triggering_actor == github.actor &&
+      github.event.issue.user.id == github.event.repository.owner.id &&
+      github.event.issue.state == 'open' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      category: ${{ steps.prepare.outputs.category }}
+      report: ${{ steps.codex.outputs.final-message }}
+    steps:
+      - name: Verify workflow source and require an explicit evidence selection
+        env:
+          SOURCE_REPO: ${{ job.workflow_repository }}
+          SOURCE_SHA: ${{ job.workflow_sha }}
+          PATTERNS: ${{ inputs.sparse_checkout }}
+        run: |
+          [[ "$SOURCE_REPO" == "arduinitavares/ai-workflows" && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$PATTERNS" =~ [^[:space:]] ]]
+      - name: Check out the trusted classifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node triage/issue-triage.mjs prepare
+      - name: Check out selected caller evidence
+        if: steps.prepare.outputs.eligible == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          path: evidence
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: ${{ inputs.sparse_checkout }}
+      - name: Remove caller Git metadata before classification
+        if: steps.prepare.outputs.eligible == 'true'
+        run: node -e "require('node:fs').rmSync('evidence/.git', { recursive:true })"
+      - name: Assess readiness
+        if: steps.prepare.outputs.eligible == 'true'
+        id: codex
+        uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1.15
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          codex-version: '0.172.0'
+          model: gpt-6.2-sol
+          effort: high
+          permission-profile: ':read-only'
+          safety-strategy: drop-sudo
+          prompt-file: ${{ runner.temp }}/triage.txt
+          output-schema-file: triage/issue-triage.schema.json
+
+  label:
+    needs: classify
+    if: github.run_attempt == '1' && needs.classify.outputs.report != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Verify workflow source
+        env:
+          SOURCE_REPO: ${{ job.workflow_repository }}
+          SOURCE_SHA: ${{ job.workflow_sha }}
+        run: |
+          [[ "$SOURCE_REPO" == "arduinitavares/ai-workflows" && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - name: Check out the trusted label writer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - name: Recheck the issue and add labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREPARED_CATEGORY: ${{ needs.classify.outputs.category }}
+          REPORT: ${{ needs.classify.outputs.report }}
+        run: node triage/issue-triage.mjs label

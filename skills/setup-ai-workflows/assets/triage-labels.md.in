@@ -15,6 +15,12 @@ state. It never closes issues or posts issue comments.
 | `ready-for-human` | A person needs to make a decision, access a service or verify behavior. |
 | `wontfix` | Reserved for a manual decision. |
 
+Review the Actions summary for missing evidence and reporter questions.
+Check the caller's selected paths before concluding a file is absent. For an
+external tool, supply its version and a sanitized result. After clarification,
+verify the acceptance checks and open dependencies, record the decision on
+the issue and replace the state label manually.
+
 Edits, reopens and reruns do not repeat paid triage. Existing state labels,
 conflicting categories, closed or locked issues and changed titles or bodies
 prevent labeling. A category change during assessment also stops the write.

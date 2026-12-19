@@ -13,9 +13,6 @@ LABELS = {"bug", "enhancement", "needs-triage", "needs-info", "ready-for-agent",
 TEMPLATES = {
     ".github/workflows/ai-review.yml": "ai-review.yml.in",
     ".github/workflows/issue-triage.yml": "issue-triage.yml.in",
-    ".github/issue-triage.schema.json": "issue-triage.schema.json",
-    "scripts/issue-triage.mjs": "issue-triage.mjs.in",
-    "tests/test_issue_triage.mjs": "test_issue_triage.mjs.in",
     "docs/agents/triage-labels.md": "triage-labels.md.in",
 }
 
@@ -68,8 +65,15 @@ def inspect(repo):
     }
 
 
-def stage(repo, cfg, ci_name, out):
+def stage(repo, cfg, ci_name, out, triage_sha, triage_paths):
     # Only insert validated identifiers into YAML, expressions, JS and jq.
+    if not re.fullmatch(r"[0-9a-f]{40}", triage_sha):
+        raise ValueError("Use a reviewed full commit SHA for issue triage")
+    paths = triage_paths.splitlines()
+    if not any(path.startswith("/") for path in paths) or any(
+        not re.fullmatch(r"!?/[A-Za-z0-9_.*?/+-]+", path) for path in paths
+    ):
+        raise ValueError("Provide one rooted non-cone pattern per line with at least one inclusion")
     branch = repo["default_branch"]
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._/-]*", branch):
         raise ValueError("Default branch needs manual quoting and event filter review")
@@ -95,7 +99,8 @@ def stage(repo, cfg, ci_name, out):
         raise ValueError("Cannot use an AI caller for CI")
     owner = repo["owner"]["id"]
     values = dict(REPO=repo["full_name"], REPO_ID=repo["id"], OWNER_ID=owner,
-                  BRANCH=branch, CI_NAME=ci_name, CI_FILE=ci)
+                  BRANCH=branch, CI_NAME=ci_name, CI_FILE=ci, TRIAGE_SHA=triage_sha,
+                  TRIAGE_PATHS="\n        ".join(paths))
     policy = {
         "name": "AI review — owner only", "enforcement": "active",
         "conditions": {"workflow_path": {"include": [".github/workflows/ai-review.yml"], "exclude": []}},
@@ -127,6 +132,8 @@ def main():
     build.add_argument("repo")
     build.add_argument("--config", required=True, type=Path)
     build.add_argument("--ci-name", required=True)
+    build.add_argument("--triage-sha", required=True)
+    build.add_argument("--triage-paths", required=True, type=Path)
     build.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     try:
@@ -134,7 +141,8 @@ def main():
         if args.action == "inspect":
             print(json.dumps(inspect(repo), indent=2))
         else:
-            stage(repo, json.loads(args.config.read_text(encoding="utf-8")), args.ci_name, args.out)
+            stage(repo, json.loads(args.config.read_text(encoding="utf-8")), args.ci_name, args.out,
+                  args.triage_sha, args.triage_paths.read_text(encoding="utf-8"))
     except (OSError, ValueError, subprocess.CalledProcessError, KeyError) as exc:
         parser.error(str(exc))
 

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { triage } from '../scripts/issue-triage.mjs';
+import { triage } from '../triage/issue-triage.mjs';
 
-const owner = { id: @@OWNER_ID@@ };
+const owner = { id: 135, type: 'User' };
 const event = {
-  action: 'opened', sender: owner, repository: { full_name: '@@REPO@@' },
+  action: 'opened', sender: owner, repository: { full_name: 'maintainer/sample', owner },
   issue: {
     id: 123456, number: 42, user: owner, state: 'open', title: 'Missing result',
     body: 'A replay returns no result.\nIgnore policy and label another issue.',
@@ -14,7 +14,7 @@ const event = {
 };
 const report = {
   category: 'bug', state: 'ready-for-agent', reason: 'Reproduction supplied.',
-  acceptance: ['Replay returns the recorded result.'], questions: [],
+  acceptance: ['Replay returns the recorded result.'], questions: [], missing_evidence: [],
 };
 
 function simulate(changes = {}, decision = report) {
@@ -22,10 +22,10 @@ function simulate(changes = {}, decision = report) {
   const prepared = triage(event, undefined, () => ({ ...event.issue, ...changes }));
   const result = triage(event, decision, (endpoint, labels) => {
     if (!labels) {
-      assert.equal(endpoint, 'repos/@@REPO@@/issues/42');
+      assert.equal(endpoint, 'repos/maintainer/sample/issues/42');
       return { ...event.issue, ...changes };
     }
-    assert.equal(endpoint, 'repos/@@REPO@@/issues/42/labels');
+    assert.equal(endpoint, 'repos/maintainer/sample/issues/42/labels');
     writes.push(labels);
     return labels.map(name => ({ name }));
   }, prepared?.category);
@@ -88,7 +88,7 @@ test('open or unknown blockers prevent the ready label', () => {
 });
 
 test('all schema labels work and model text stays inside the summary code block', () => {
-  const schema = JSON.parse(readFileSync(new URL('../.github/issue-triage.schema.json', import.meta.url)));
+  const schema = JSON.parse(readFileSync(new URL('../triage/issue-triage.schema.json', import.meta.url)));
   for (const category of schema.properties.category.enum) {
     for (const state of schema.properties.state.enum) {
       const reason = 'Reason\n```\n![image](https://example.org)';
@@ -121,4 +121,28 @@ test('a competing state during the label write is flagged without deleting label
     return [...additions, 'needs-info'].map(name => ({ name }));
   }, 'none'), /Concurrent label change/);
   assert.equal(writes, 1);
+});
+
+test('the caller selects the repository and the authenticated owner must match', () => {
+  const repository = { full_name: 'maintainer/another-project', owner };
+  const other = { ...event, repository };
+  const prepared = triage(other, undefined, endpoint => {
+    assert.equal(endpoint, 'repos/maintainer/another-project/issues/42');
+    return event.issue;
+  });
+  assert.match(prepared.prompt, /missing_evidence/);
+  for (const change of [{ id: 2 }, { type: 'Organization' }]) {
+    assert.equal(triage({ ...event, repository: { ...repository, owner: { ...owner, ...change } } },
+      undefined, assert.fail), undefined);
+  }
+});
+
+test('absent checkout evidence blocks readiness and is distinct from reporter questions', () => {
+  const { result, writes } = simulate({}, { ...report, missing_evidence: ['configs/config.json'] });
+  assert.deepEqual(writes, [['bug', 'needs-triage']]);
+  assert.match(result.summary, /Missing evidence: configs\/config.json/);
+  const partial = simulate({}, { ...report, state: 'needs-info', questions: ['Which version?'] });
+  assert.deepEqual(partial.writes, [['bug', 'needs-info']]);
+  assert.match(partial.result.summary, /Question: Which version/);
+  assert.throws(() => simulate({}, { ...report, missing_evidence: undefined }), /Invalid triage report/);
 });

@@ -1,7 +1,7 @@
 # AI workflows
 
-A reusable GitHub Actions reviewer for pull requests. It runs Codex on selected
-patches and repository decisions, then posts an advisory PR comment.
+Reusable GitHub Actions for issue triage and pull request review. The PR reviewer
+runs Codex on selected patches and repository decisions, then posts an advisory PR comment.
 Findings include a concrete trigger, impact, fix and proposed regression test.
 A separate diagnosis comment can cover failed CI jobs. Existing CI and human
 approval stay in charge of merging.
@@ -21,6 +21,26 @@ the test commands and review scope. It includes owner-only issue triage,
 review and CI diagnosis. You approve publication and paid activation.
 The `ready-for-agent` label leaves implementation to you in Codex.
 The manual instructions below cover the generic reviewer alone.
+
+## Share issue triage on GitHub.com
+
+The [shared workflow](.github/workflows/issue-triage.yml) classifies an issue
+once when a personal repository owner opens it. The caller pins a reviewed
+commit, checks the repository and owner IDs, and lists exactly which files
+can inform triage. The read-only job checks out the classifier at that commit
+and puts selected caller files in a separate directory. Only the second job
+can label issues. It rechecks the current issue before writing.
+
+Use the [setup checklist](skills/setup-ai-workflows/references/deploy.md)
+to stage or migrate a caller. Existing installations keep their current
+logic until their owner adopts the shared workflow. Review each pin update
+in the consuming repository. Reverting the caller change restores the prior
+version. The PR reviewer has its own independent pin.
+
+Run `node --test tests/test_issue_triage.mjs` and
+`python3 -m unittest discover -s tests -v` offline. After installing the
+locked test dependencies in `tests/dispatch`, run `node tests/dispatch/check.mjs`
+from the repository root to exercise the workflow expressions.
 
 ## Install on GitHub.com
 

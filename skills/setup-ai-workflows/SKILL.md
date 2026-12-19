@@ -44,7 +44,9 @@ and releases to the user. No scheduler, issue polling or auto-fix agent.
 
 Follow [the deployment checklist](references/deploy.md) for the selected
 repo. Use the bundled templates via `scripts/setup.py stage` to generate
-reviewable candidates in scratch space. The helper only reads GitHub and
+reviewable candidates in scratch space. Supply the reviewed shared triage
+commit and the caller's approved checkout patterns. Existing installations
+need an explicit migration to adopt the reusable workflow. The helper only reads GitHub and
 writes to a new staging directory. You handle CI selection, integration,
 testing, authorized publication, activation and verification.
 

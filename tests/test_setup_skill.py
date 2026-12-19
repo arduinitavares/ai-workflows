@@ -12,6 +12,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "skills/setup-ai-workflows/script
 SPEC = importlib.util.spec_from_file_location("setup_workflows", SCRIPT)
 setup = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(setup)
+SHA = "a" * 40
+PATHS = "/.github/ai-config.json\n/docs/agents/triage-labels.md\n/src/**/*.go\n!/src/private/**\n"
 NAME = "maintainer/sample"
 REPO = dict(full_name=NAME, id=987, owner={"type": "User", "id": 135},
             default_branch="release/v2", private=True, has_issues=True, archived=False, disabled=False)
@@ -26,7 +28,7 @@ class SetupTests(unittest.TestCase):
         self.out = Path(self.tmp.name) / "candidate"
 
     def test_new_repo(self):
-        setup.stage(REPO, CFG, "Build and test", self.out)
+        setup.stage(REPO, CFG, "Build and test", self.out, SHA, PATHS)
         files = self.out / "files"
         self.assertEqual(json.loads((files / ".github/ai-config.json").read_text()), CFG)
         self.assertFalse((files / ".github/workflows/checks.yaml").exists())
@@ -40,10 +42,31 @@ class SetupTests(unittest.TestCase):
         for path in files.rglob("*"):
             if path.is_file():
                 self.assertNotIn("@@", path.read_text())
-        subprocess.run(["node", "--test", "tests/test_issue_triage.mjs"], cwd=files, check=True)
+        caller = (files / ".github/workflows/issue-triage.yml").read_text()
+        self.assertIn("arduinitavares/ai-workflows/.github/workflows/issue-triage.yml@" + SHA, caller)
+        self.assertIn("github.repository == 'maintainer/sample'", caller)
+        self.assertIn("github.repository_id == '987'", caller)
+        self.assertIn("github.repository_owner_id == '135'", caller)
+        selection = caller.split("sparse_checkout: |\n")[1].split("    secrets:")[0]
+        rules = Path(self.tmp.name) / "patterns"
+        rules.write_text("".join(line[8:] for line in selection.splitlines(keepends=True)))
+        self.assertEqual(rules.read_text(), PATHS)
+        matches = subprocess.check_output(
+            ["git", "sparse-checkout", "check-rules", "--no-cone", "--rules-file", str(rules)],
+            input="src/main.go\nsrc/private/example.go\n.env\n", text=True)
+        self.assertEqual(matches, "src/main.go\n")
+        self.assertFalse((files / "scripts/issue-triage.mjs").exists())
+        self.assertFalse((files / ".github/issue-triage.schema.json").exists())
         with self.assertRaises(FileExistsError):
-            setup.stage(REPO, dict(CFG, rules="Changed"), "Build and test", self.out)
+            setup.stage(REPO, dict(CFG, rules="Changed"), "Build and test", self.out, SHA, PATHS)
         self.assertEqual(json.loads((files / ".github/ai-config.json").read_text()), CFG)
+
+    def test_unsafe_or_implicit_triage_inputs_leave_no_output(self):
+        for sha, paths in [("main", PATHS), (SHA, ""), (SHA, "!/docs/**"),
+                           (SHA, "/src/*\n  new-job:"), (SHA, "/${{ github.token }}")]:
+            with self.assertRaises(ValueError):
+                setup.stage(REPO, CFG, "CI", self.out, sha, paths)
+            self.assertFalse(self.out.exists())
 
     def test_identity(self):
         for repo, actor in [(REPO, 22), (dict(REPO, full_name="other/sample"), 135),
@@ -67,7 +90,7 @@ class SetupTests(unittest.TestCase):
             (REPO, dict(CFG, include=[]), "CI"),
         ]:
             with self.assertRaises(ValueError):
-                setup.stage(repo, cfg, name, self.out)
+                setup.stage(repo, cfg, name, self.out, SHA, PATHS)
             self.assertFalse(self.out.exists())
 
     def test_inventory_reads_only_and_redacts(self):
