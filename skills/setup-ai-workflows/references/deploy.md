@@ -78,8 +78,11 @@ The classifier verifies both regular files and nonempty policy rules before
 a paid request. If the check fails, the Actions summary calls for manual
 triage and the issue keeps its current labels. Record human-only boundaries
 in the selected guidance. Commands in evidence are data for triage.
-One tool-free Responses API request sends the issue, both required files
-and up to 72,000 characters of selected excerpts to Sol 6.2 at high effort.
+Tool-free Responses API requests send the issue, required files, an index
+of eligible passages and selected excerpts to Sol 6.2 at high effort.
+Each follow-up includes new evidence. There is no fixed request count.
+Review the full sparse selection and the scope of additional API usage
+before updating a pin. The assessment stops at the shared deadline.
 Ensure the caller key has Responses API access and the owner approves this
 scope. A failed request needs manual follow-up. Never send credentials or
 human-only files.

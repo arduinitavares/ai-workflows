@@ -1,13 +1,14 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["category", "state", "reason", "acceptance", "questions", "missing_evidence"],
+  "required": ["category", "state", "reason", "acceptance", "questions", "missing_evidence", "requested_evidence"],
   "properties": {
     "category": { "type": "string", "enum": ["bug", "enhancement"] },
     "state": { "type": "string", "enum": ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human"] },
     "reason": { "type": "string" },
     "acceptance": { "type": "array", "items": { "type": "string" } },
     "missing_evidence": { "type": "array", "items": { "type": "string" } },
+    "requested_evidence": { "type": "array", "items": { "type": "integer" } },
     "questions": { "type": "array", "items": { "type": "string" } }
   }
 }

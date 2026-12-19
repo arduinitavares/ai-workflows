@@ -31,19 +31,28 @@ can inform triage. Missing or unusable project rules stop classification
 before any credits are spent. Only the separate label writer can add labels.
 It rechecks the current issue before writing.
 
-The read-only job uses the pinned scripts to read regular files in a
-separate sparse checkout. It sends the issue, both guidance files and up to
-12 text excerpts to the OpenAI Responses API in one request using the caller's
-key, Sol 6.2 and high effort. No tools are available to the model. The workflow
-sets `store: false` and does not retry. Missing guidance, an invalid result
-or an API failure requires manual follow-up.
+The read-only job starts with the issue, the two guidance files and up to
+12 excerpts from the approved sparse checkout. It uses Sol 6.2 at high
+effort through the caller's Responses API key, with no model tools and
+`store: false`. It also provides a directory of unseen passages with numeric
+IDs, file names and character offsets. No model-supplied path is opened.
 
-The collector prioritizes paths named in the issue, then ranks filenames by
-shared words. It checks up to 40 matching paths, skips links, binary content
-and files over 512,000 bytes, and takes up to 12,000 characters per excerpt
-and 72,000 total. Include relevant filenames and a sanitized reproduction in
-the issue. Review the caller's file selection before enabling paid runs.
-Content filters cannot identify every secret.
+Sol can request more passages when a specific gap could change the decision.
+Each follow-up must add new evidence. It retains prior excerpts, project rules
+and the unresolved question. A human decision still needs a human answer.
+There is no fixed request count. Repeated or unavailable IDs and evidence
+that cannot fit the context leave the issue for manual triage. The entire
+assessment shares a five-minute deadline. Errors and timeouts stop the run
+without retrying or publishing a partial decision.
+
+The first selection prioritizes paths in the issue, then filename matches.
+The collector skips symlinks, binary content and files over 512,000 bytes.
+It uses passages of up to 12,000 characters, with 72,000 characters in the
+initial selection, up to 48,000 for the index and 240,000 for accumulated
+excerpts. Include relevant paths and a sanitized reproduction. Review the
+allowlist before updating a caller pin. Additional requests can send more
+of the selected files and use additional API credits. Content filters cannot
+identify every secret.
 
 Use the [setup checklist](skills/setup-ai-workflows/references/deploy.md)
 to stage or migrate a caller. Existing installations keep their current

@@ -52,8 +52,9 @@ testing, authorized publication, activation and verification.
 
 The intended behavior is as follows.
 
-- When the owner opens an undecided issue, classify it with one tool-free
-  Responses API request using the caller's key and selected text excerpts. Apply `ready-for-agent` only for clear, unblocked work. Otherwise
+- When the owner opens an undecided issue, start one assessment.
+  Allow tool-free follow-up requests only for new approved evidence.
+  Verify consent for the caller's API usage and file selection. Apply `ready-for-agent` only for clear, unblocked work. Otherwise
   record missing details or human decisions in the Actions summary. Leave
   questions and label conflicts for interactive `/triage` or manual edits.
 - The owner starts Codex using their subscription. The label starts no

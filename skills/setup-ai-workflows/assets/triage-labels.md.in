@@ -2,8 +2,9 @@
 
 [Issue triage](../../.github/workflows/issue-triage.yml) runs once when the
 repository owner opens a new issue. Leave its state unset for automatic
-triage. One tool-free OpenAI API request uses the issue title and body,
-local rules and selected excerpts. Include specific file paths to help
+triage. Sol sees the issue title and body, local rules, selected excerpts
+and a list of available passages. It can request unseen passages if they
+could change the decision. These tool-free API calls share one deadline. Include specific file paths to help
 select relevant context. The Actions summary records the assessment,
 missing evidence, checks and questions. It adds a category (`bug` or `enhancement`) and one
 state. It never closes issues or posts issue comments.
