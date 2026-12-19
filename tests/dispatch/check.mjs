@@ -68,10 +68,14 @@ const selected = classify.steps.find(step => step.with?.path === "evidence");
 assert.equal(selected.with["sparse-checkout"], "${{ inputs.sparse_checkout }}");
 assert.equal(selected.with["sparse-checkout-cone-mode"], false);
 assert.equal(selected.with["persist-credentials"], false);
-const codex = classify.steps.find(step => step.id === "codex");
-assert.equal(codex.with["permission-profile"], ":read-only");
-assert.equal(classify.steps.find(step => step.id === "guidance").if, "steps.prepare.outputs.eligible == 'true'");
-assert.equal(codex.if, "steps.guidance.outputs.ready == 'true'");
+const assess = classify.steps.find(step => step.id === "assess");
+assert.equal(classify.steps.find(step => step.id === "evidence").if, "steps.prepare.outputs.eligible == 'true'");
+assert.equal(assess.if, "steps.evidence.outputs.ready == 'true'");
+assert.equal(assess.run, "node triage/classify.mjs");
+assert.deepEqual(assess.env, { OPENAI_API_KEY: "${{ secrets.OPENAI_API_KEY }}" });
+assert.equal(classify.outputs.report, "${{ steps.assess.outputs.report }}");
+assert.equal(classify.steps.filter(step => step.uses).length, 2);
+assert.ok(!JSON.stringify(label).includes("OPENAI_API_KEY"));
 
 const owner = { id: 135, type: "User" };
 const issue = { user: owner, state: "open" };

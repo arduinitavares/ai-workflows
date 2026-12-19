@@ -2,9 +2,10 @@
 
 [Issue triage](../../.github/workflows/issue-triage.yml) runs once when the
 repository owner opens a new issue. Leave its state unset for automatic
-triage. The workflow uses OpenAI API credits to read the title and body
-against the repository and records its reasoning, checks and questions
-in the Actions summary. It adds a category (`bug` or `enhancement`) and one
+triage. One tool-free OpenAI API request uses the issue title and body,
+local rules and selected excerpts. Include specific file paths to help
+select relevant context. The Actions summary records the assessment,
+missing evidence, checks and questions. It adds a category (`bug` or `enhancement`) and one
 state. It never closes issues or posts issue comments.
 
 | State | Next step |

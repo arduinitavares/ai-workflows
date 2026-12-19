@@ -28,9 +28,22 @@ The [shared workflow](.github/workflows/issue-triage.yml) classifies an issue
 once when a personal repository owner opens it. The caller pins a reviewed
 commit, checks the repository and owner IDs, and lists exactly which files
 can inform triage. Missing or unusable project rules stop classification
-before any credits are spent. The read-only job checks out the classifier at that commit
-and puts selected caller files in a separate directory. Only the second job
-can label issues. It rechecks the current issue before writing.
+before any credits are spent. Only the separate label writer can add labels.
+It rechecks the current issue before writing.
+
+The read-only job uses the pinned scripts to read regular files in a
+separate sparse checkout. It sends the issue, both guidance files and up to
+12 text excerpts to the OpenAI Responses API in one request using the caller's
+key, Sol 6.2 and high effort. No tools are available to the model. The workflow
+sets `store: false` and does not retry. Missing guidance, an invalid result
+or an API failure requires manual follow-up.
+
+The collector prioritizes paths named in the issue, then ranks filenames by
+shared words. It checks up to 40 matching paths, skips links, binary content
+and files over 512,000 bytes, and takes up to 12,000 characters per excerpt
+and 72,000 total. Include relevant filenames and a sanitized reproduction in
+the issue. Review the caller's file selection before enabling paid runs.
+Content filters cannot identify every secret.
 
 Use the [setup checklist](skills/setup-ai-workflows/references/deploy.md)
 to stage or migrate a caller. Existing installations keep their current
@@ -81,7 +94,7 @@ To pause, turn both variables off and cancel in-flight runs. To roll back, rever
 the caller pin or remove the two caller files. Revoke unused keys separately.
 Changing this repository alone does not update a pinned caller.
 
-## Scope and safeguards
+## PR review scope and safeguards
 
 - The caller checks the default branch and rejects fork events. The reviewer
   checks the live PR before collecting evidence and before posting. Only open

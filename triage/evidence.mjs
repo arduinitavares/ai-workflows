@@ -1,9 +1,11 @@
-import { appendFileSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// The caller controls sparse selection. A deleted, filtered or symlinked
-// policy must stop classification even when its pattern is still present.
+const sensitive = /-----BEGIN [^-]*PRIVATE KEY-----|(?:sk-|gh[pousr]_|github_pat_)[\w-]{16,}|AKIA[A-Z0-9]{16}|\bBearer\s+[A-Za-z0-9._-]{20,}/i;
+const excluded = /^(?:\.git|\.env(?:\..*)?|\.npmrc|\.netrc|id_rsa|id_ed25519|instruction\.md|.*(?:credential|secret|verdict|rationale).*|.*\.(?:pem|p12|pfx|key|keystore))$/i;
+
+// An inclusion pattern alone does not establish that guidance is present.
 export function guidance(directory) {
   const root = realpathSync(directory);
   const files = {};
@@ -12,7 +14,7 @@ export function guidance(directory) {
     const stat = lstatSync(path, { throwIfNoEntry: false });
     if (!stat?.isFile() || stat.size > 32000 || realpathSync(path) !== path) return;
     const value = readFileSync(path, 'utf8');
-    if (!value.trim() || value.includes('\0')) return;
+    if (!value.trim() || value.includes('\0') || sensitive.test(value)) return;
     files[name] = value;
   }
   try {
@@ -24,11 +26,61 @@ export function guidance(directory) {
   return files;
 }
 
+// Visit regular files only. Never resolve issue-supplied paths or follow links.
+function* paths(root, dir = '') {
+  for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+    if (excluded.test(entry.name) || sensitive.test(entry.name)) continue;
+    const name = join(dir, entry.name);
+    if (entry.isDirectory()) yield* paths(root, name);
+    else if (entry.isFile()) yield name;
+  }
+}
+
+export function collect(root, issue) {
+  const policy = guidance(root);
+  const description = `${issue.title}\n${issue.body ?? ''}`.toLowerCase();
+  if (!policy || sensitive.test(description)) return;
+
+  // Prefer files named by the reporter, then overlaps with the issue vocabulary.
+  const terms = new Set(description.match(/[a-z0-9]{3,}/g));
+  const ranked = [];
+  for (const path of paths(root)) {
+    if (Object.hasOwn(policy, path) || path.length > 400) continue;
+    const name = path.toLowerCase();
+    const stem = basename(name, extname(name));
+    const words = new Set(stem.match(/[a-z0-9]{3,}/g));
+    const matches = [...words].filter(word => terms.has(word)).length;
+    const exact = description.includes(name);
+    if (exact || matches) ranked.push({ path, score: exact ? 1000 : matches });
+  }
+  ranked.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
+
+  const excerpts = [];
+  let remaining = 72000;
+  for (const { path } of ranked.slice(0, 40)) {
+    if (!remaining || excerpts.length >= 12) break;
+    const file = join(root, path);
+    if (lstatSync(file).size > 512000) continue;
+    const text = readFileSync(file, 'utf8');
+    if (text.includes('\0') || sensitive.test(text)) continue;
+    const excerpt = text.slice(0, Math.min(12000, remaining));
+    excerpts.push({ path, text: excerpt, truncated: excerpt.length !== text.length });
+    remaining -= excerpt.length;
+  }
+  return { issue, policy, excerpts };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (guidance('evidence')) {
-    appendFileSync(process.env.GITHUB_OUTPUT, 'ready=true\n');
+  const { RUNNER_TEMP, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY } = process.env;
+  const issue = JSON.parse(readFileSync(join(RUNNER_TEMP, 'issue.json'), 'utf8'));
+  // A checkout fallback without sparse support must never broaden the selection.
+  const sparse = lstatSync('evidence/.git/info/sparse-checkout', { throwIfNoEntry: false });
+  const input = sparse?.isFile() && collect('evidence', issue);
+  if (input) {
+    writeFileSync(join(RUNNER_TEMP, 'triage-input.json'), JSON.stringify(input), { mode: 0o600 });
+    appendFileSync(GITHUB_OUTPUT, 'ready=true\n');
   } else {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-      'Manual triage needed. Check .github/ai-config.json and docs/agents/triage-labels.md. No model call made.\n');
+    appendFileSync(GITHUB_STEP_SUMMARY,
+      'Manual triage needed. Check the sparse checkout, sensitive content and required guidance. No model call made.\n');
   }
 }

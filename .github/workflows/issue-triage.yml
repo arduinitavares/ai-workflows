@@ -31,7 +31,7 @@ jobs:
       issues: read
     outputs:
       category: ${{ steps.prepare.outputs.category }}
-      report: ${{ steps.codex.outputs.final-message }}
+      report: ${{ steps.assess.outputs.report }}
     steps:
       - name: Verify workflow source and require an explicit evidence selection
         env:
@@ -61,26 +61,16 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: ${{ inputs.sparse_checkout }}
-      - name: Remove caller Git metadata before classification
+      - name: Verify guidance and collect bounded text excerpts
         if: steps.prepare.outputs.eligible == 'true'
-        run: node -e "require('node:fs').rmSync('evidence/.git', { recursive:true })"
-      - name: Verify required caller guidance before spending credits
-        if: steps.prepare.outputs.eligible == 'true'
-        id: guidance
+        id: evidence
         run: node triage/evidence.mjs
-      - name: Assess readiness
-        if: steps.guidance.outputs.ready == 'true'
-        id: codex
-        uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1.15
-        with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          codex-version: '0.172.0'
-          model: gpt-6.2-sol
-          effort: high
-          permission-profile: ':read-only'
-          safety-strategy: drop-sudo
-          prompt-file: ${{ runner.temp }}/triage.txt
-          output-schema-file: triage/issue-triage.schema.json
+      - name: Assess readiness without tools
+        if: steps.evidence.outputs.ready == 'true'
+        id: assess
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node triage/classify.mjs
 
   label:
     needs: classify

@@ -78,6 +78,11 @@ The classifier verifies both regular files and nonempty policy rules before
 a paid request. If the check fails, the Actions summary calls for manual
 triage and the issue keeps its current labels. Record human-only boundaries
 in the selected guidance. Commands in evidence are data for triage.
+One tool-free Responses API request sends the issue, both required files
+and up to 72,000 characters of selected excerpts to Sol 6.2 at high effort.
+Ensure the caller key has Responses API access and the owner approves this
+scope. A failed request needs manual follow-up. Never send credentials or
+human-only files.
 
 ```sh
 python3 "$SKILL/scripts/setup.py" stage "$REPO" --config "$CONFIG" --ci-name "$CI_NAME" \
@@ -114,8 +119,8 @@ Review the exact proposed tree and policy independently under the current
 working agreements. Verify the default branch filter, repository and owner
 IDs, CI name and filename, and numeric dispatch conversions. Exercise
 draft, fork, non-owner, stale revision, no PR association, trusted owner,
-disabled switches and rerun cases. The issue model runs read-only, followed
-by an isolated label job that refreshes the issue and validates its output.
+disabled switches and rerun cases. The read-only job uses a tool-free
+classifier followed by an isolated label job that refreshes the issue and validates its output.
 Do not execute issue text, PR code or untrusted artifacts with credentials.
 Never accept a green skipped job alone as evidence of paid review.
 
