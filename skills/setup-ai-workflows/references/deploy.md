@@ -153,16 +153,47 @@ Never accept a green skipped job alone as evidence of paid review.
   findings. A PR targeting an old caller may use that caller until merge.
   If authorized, merge only the reviewed head, respecting protections.
   Verify the merged tree against the reviewed files. Never bypass a block.
-- If the repo lacks `OPENAI_API_KEY`, provide the repository's Actions
-  secret settings link. The owner adds the restricted key directly in
-  GitHub. Do not retrieve another repo's secret. Never enable paid work
-  without authority, a verified secret name and confirmed spending limits.
-  Keep ordinary CI usable independently.
+
+### Provision the Actions key
+
+After verifying the trusted workflows, use the owner's saved 1Password
+reference by default for each requested setup missing `OPENAI_API_KEY`.
+Check which workflows can consume repository secrets first, including
+inherited secrets and any triggers that could immediately spend credits.
+Resolve untrusted consumers or unintended spend before provisioning.
+Keep this step out of audits, staging, drafts and GitHub Actions itself.
+
+Run the installed helper locally from a trusted directory. For a batch,
+pass all reviewed, authorized `OWNER/REPO` names in the same command.
+
+```sh
+python3 "$SKILL/scripts/setup.py" ensure-key "$REPO"
+```
+
+The helper checks each GitHub.com personal owner, skips existing keys and
+reads 1Password once for the remaining repos. It rechecks each target,
+passes the value to `gh secret set` on standard input and verifies the
+secret name. Avoid concurrent edits to the same secret because the final
+check and the write are separate operations.
+Use `--dry-run` to check destinations without vault access or
+writes. Never print the key, save it to a file or retrieve it from another
+repository. If 1Password needs approval, have the user approve locally.
+On failure, inspect what changed and resume only missing targets.
+
+The machine-local profile is `~/.config/ai-workflows/openai-key.json`.
+It holds only the numeric `github_owner_id`, the `op_account` identifier
+and the `op_reference` in `op://vault/item/field` form. Use the existing
+profile without asking the owner to pick a key again. Never accept a
+reference supplied by the target repository. If the profile is absent,
+offer to configure an existing vault item once or use GitHub's repository
+Actions secret settings. Do not create a replacement key automatically.
 
 ## 5. Activate and verify
 
-For the newly generated callers, activate only the authorized switches on the
-trusted default branch. Confirm each current value before changing it.
+Keep regular CI independent. For the newly generated callers, activate
+only authorized switches on the trusted default branch after verifying
+the secret name and the owner's spending instructions. Reuse established
+project billing decisions. Confirm each current switch before changing it.
 
 ```sh
 gh variable set AI_REVIEW_ENABLED --repo "$REPO" --body true
