@@ -5,8 +5,9 @@ description: Set up or audit owner-only GitHub Actions issue triage, CI, automat
 
 # Set up AI workflows
 
-Handle one requested GitHub.com repository at a time. A normal setup request
-covers the whole flow. Adapt the tests and review scope to that repository.
+Handle only the GitHub.com repositories the user requests. A normal setup
+request covers the whole flow. Inspect, test and verify each repo separately.
+For a batch, group the approved repositories for one 1Password read.
 Leave implementation, fixes, approvals, merges of implementation PRs, docs
 and releases to the user. No scheduler, issue polling or auto-fix agent.
 
@@ -36,7 +37,8 @@ and releases to the user. No scheduler, issue polling or auto-fix agent.
 4. For an audit or explanation, stop after the read-only assessment.
    Otherwise, summarize only missing pieces and material choices. Reuse
    existing consent. Bundle missing approval for publication, setup merge,
-   policy and label changes, and paid activation in one short question.
+   policy and label changes, and paid activation across the requested repos
+   in one short question.
    Include which code, issue data and CI details may go to OpenAI. A skill
    invocation grants no standing permissions in other repositories.
 
@@ -46,9 +48,14 @@ Follow [the deployment checklist](references/deploy.md) for the selected
 repo. Use the bundled templates via `scripts/setup.py stage` to generate
 reviewable candidates in scratch space. Supply the reviewed shared triage
 commit and the caller's approved checkout patterns. Existing installations
-need an explicit migration to adopt the reusable workflow. The helper only reads GitHub and
-writes to a new staging directory. You handle CI selection, integration,
-testing, authorized publication, activation and verification.
+need an explicit migration to adopt the reusable workflow. `inspect` and
+`stage` never change GitHub or read 1Password.
+
+For an authorized setup, automatically use the configured 1Password key for
+missing `OPENAI_API_KEY` Actions secrets via [ensure-key](references/deploy.md#provision-the-actions-key).
+Preserve every existing secret. Skip this step on audits, previews and
+draft-only requests. Never ask for a key in chat or create a new key as a
+fallback. Key reuse alone does not authorize paid runs or other repositories.
 
 The intended behavior is as follows.
 

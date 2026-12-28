@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Inspect one personal GitHub repository or stage owner-bound files for review."""
+"""Inspect and stage owner-bound workflows, or provision missing Actions keys."""
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
+KEY_SOURCE = Path.home() / ".config" / "ai-workflows" / "openai-key.json"
+KEY_NAME = "OPENAI_API_KEY"
 SWITCHES = {"AI_REVIEW_ENABLED", "AI_DIAGNOSIS_ENABLED", "AI_TRIAGE_ENABLED"}
 LABELS = {"bug", "enhancement", "needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"}
 TEMPLATES = {
@@ -41,6 +44,81 @@ def identity(name):
     return repo
 
 
+def key_present(name):
+    pages = get(f"repos/{name}/actions/secrets?per_page=100", pages=True)
+    names = {s["name"].upper() for p in pages for s in p["secrets"]}
+    if not pages or any(p["total_count"] != len(names) for p in pages):
+        raise ValueError(f"{name}: incomplete Actions secret inventory. Inspect again.")
+    return KEY_NAME in names
+
+
+def key_source():
+    source = json.loads(KEY_SOURCE.read_text(encoding="utf-8"))
+    if not isinstance(source, dict) or type(source.get("github_owner_id")) is not int:
+        raise ValueError("Expected a numeric github_owner_id in the local key profile")
+    account, ref = source.get("op_account"), source.get("op_reference")
+    if not isinstance(account, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", account):
+        raise ValueError("Expected a 1Password account ID in the local key profile")
+    if not isinstance(ref, str) or not re.fullmatch(r"op://[^/\r\n]+/[^/\r\n]+/[^/\r\n]+", ref):
+        raise ValueError("Expected an op://vault/item/field reference in the local key profile")
+    return source
+
+
+def read_key(source):
+    # Use the selected desktop account, even if another account or service token is active.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OP_")}
+    result = subprocess.run(
+        ["op", "read", source["op_reference"], "--account", source["op_account"], "--no-newline"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        env=env, timeout=150,
+    )
+    if result.returncode or not re.fullmatch(rb"sk-[A-Za-z0-9_-]{30,}", result.stdout):
+        raise ValueError("Cannot read the configured key. Check 1Password CLI access and the saved item.")
+    return result.stdout
+
+
+def ensure_keys(names, dry_run=False):
+    """Read the shared credential once, only after checking every named target."""
+    pending = []
+    for name in dict.fromkeys(names):
+        repo = identity(name)
+        if key_present(name):
+            print(f"{name}: existing {KEY_NAME} preserved")
+        else:
+            pending.append(repo)
+    if not pending:
+        return
+
+    source = key_source()
+    for repo in pending:
+        if repo["owner"]["id"] != source["github_owner_id"] or not repo["permissions"]["admin"]:
+            raise ValueError(f"{repo['full_name']}: expected the configured GitHub owner and admin access")
+        if dry_run:
+            print(f"{repo['full_name']}: would add {KEY_NAME}")
+    if dry_run:
+        return
+
+    key = read_key(source)
+    for repo in pending:
+        name = repo["full_name"]
+        # The approval dialog can stay open while someone else configures this repo.
+        current = identity(name)
+        if (current["id"] != repo["id"] or current["private"] != repo["private"]
+                or current["owner"]["id"] != source["github_owner_id"] or not current["permissions"]["admin"]):
+            raise ValueError(f"{name}: repository identity or permissions changed")
+        if key_present(name):
+            print(f"{name}: existing {KEY_NAME} preserved")
+            continue
+        result = subprocess.run(
+            ["gh", "secret", "set", KEY_NAME, "--app", "actions", "--repo", "github.com/" + name],
+            input=key, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45,
+            env={k: v for k, v in os.environ.items() if k not in {"GH_DEBUG", "DEBUG"}},
+        )
+        if result.returncode or not key_present(name):
+            raise ValueError(f"{name}: could not confirm {KEY_NAME}. Inspect before retrying.")
+        print(f"{name}: added and verified {KEY_NAME}")
+
+
 def inspect(repo):
     prefix = "repos/" + repo["full_name"] + "/"
 
@@ -61,7 +139,7 @@ def inspect(repo):
                      for p in rows("pulls")],
         "missing_labels": sorted(LABELS - {item["name"].lower() for item in rows("labels")}),
         "enabled": {name: variables.get(name) for name in sorted(SWITCHES)},
-        "key_present": any(s["name"] == "OPENAI_API_KEY" for s in rows("actions/secrets", "secrets")),
+        "key_present": key_present(repo["full_name"]),
     }
 
 
@@ -131,6 +209,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("inspect").add_argument("repo")
+    ensure = commands.add_parser("ensure-key", help="Fill missing Actions keys from 1Password")
+    ensure.add_argument("repos", metavar="OWNER/REPO", nargs="+")
+    ensure.add_argument("--dry-run", action="store_true", help="Skip vault access and all writes")
     build = commands.add_parser("stage")
     build.add_argument("repo")
     build.add_argument("--config", required=True, type=Path)
@@ -140,12 +221,17 @@ def main():
     build.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     try:
+        if args.action == "ensure-key":
+            ensure_keys(args.repos, args.dry_run)
+            return
         repo = identity(args.repo)
         if args.action == "inspect":
             print(json.dumps(inspect(repo), indent=2))
         else:
             stage(repo, json.loads(args.config.read_text(encoding="utf-8")), args.ci_name, args.out,
                   args.triage_sha, args.triage_paths.read_text(encoding="utf-8"))
+    except subprocess.TimeoutExpired:
+        parser.error("Command timed out. Check 1Password and inspect current repository state before retrying.")
     except (OSError, ValueError, subprocess.CalledProcessError, KeyError) as exc:
         parser.error(str(exc))
 

@@ -22,6 +22,31 @@ review and CI diagnosis. You approve publication and paid activation.
 The `ready-for-agent` label leaves implementation to you in Codex.
 The manual instructions below cover the generic reviewer alone.
 
+### Reuse an existing key from 1Password
+
+For the setup skill, you can configure one key for multiple personal
+repositories. Install the 1Password CLI and connect it to the desktop app.
+Create `~/.config/ai-workflows/openai-key.json` on the machine running the
+skill, outside any checkout. Replace the example values with your numeric
+GitHub ID from `gh api user --jq .id`, an account ID from `op account list`
+and a 1Password secret reference. Keep the file private and put only the
+reference in it.
+
+```json
+{
+  "github_owner_id": 123456,
+  "op_account": "ACCOUNT-ID",
+  "op_reference": "op://Example Vault/Shared CI/credential"
+}
+```
+
+For a batch, name the repositories in one setup request. The skill checks
+each target, reads the item once and adds only missing `OPENAI_API_KEY`
+Actions secrets. Audits and dry runs never read the item. GitHub stores a
+copy per repository. Updating the vault item does not rotate those copies.
+See [the deployment checklist](skills/setup-ai-workflows/references/deploy.md#provision-the-actions-key)
+for scope and verification.
+
 ## Share issue triage on GitHub.com
 
 The [shared workflow](.github/workflows/issue-triage.yml) classifies an issue
